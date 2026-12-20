@@ -1,0 +1,187 @@
+// Shared by the content mapper (types) and the Node loader (runtime).
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, relative, sep } from "node:path";
+
+const NO_RENAME = 1048575 & ~256; // all language features except Rename
+
+// ---------- project config ----------
+
+export function findSolc(option) {
+  if (option && existsSync(option)) return option;
+  const dirs = [
+    join(homedir(), "Library/Application Support/svm"),
+    join(homedir(), ".svm"),
+  ];
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    const versions = readdirSync(dir)
+      .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
+      .filter((v) => !option || v === option)
+      .sort((a, b) => cmpVer(b, a));
+    for (const v of versions) {
+      const bin = join(dir, v, `solc-${v}`);
+      if (existsSync(bin)) return bin;
+    }
+  }
+  throw new Error(
+    `ingot: no solc found${option ? ` for "${option}"` : ""}. Set options.solc to a path or an svm-installed version.`,
+  );
+}
+
+function cmpVer(a, b) {
+  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+/** Reads remappings.txt, falling back to `forge remappings` when foundry.toml exists. */
+export function loadProject(root, options = {}) {
+  const solc = findSolc(options.solc);
+  const watched = [join(root, "foundry.toml"), join(root, "remappings.txt")];
+  let remappings = options.remappings ?? [];
+  if (!options.remappings) {
+    if (existsSync(watched[1])) {
+      remappings = readFileSync(watched[1], "utf8").split("\n").map((s) => s.trim()).filter(Boolean);
+    } else if (existsSync(watched[0])) {
+      try {
+        remappings = execFileSync("forge", ["remappings"], { cwd: root, encoding: "utf8", timeout: 15000 })
+          .split("\n").map((s) => s.trim()).filter(Boolean);
+      } catch { /* forge missing or misconfigured: compile without remappings */ }
+    }
+  }
+  const identity = createHash("sha256").update(JSON.stringify({ solc, remappings, root })).digest("hex").slice(0, 16);
+  return { root, solc, remappings, identity, watched };
+}
+
+// ---------- compile ----------
+
+export function compile(project, fileName, content) {
+  const unit = relative(project.root, fileName).split(sep).join("/");
+  const input = {
+    language: "Solidity",
+    sources: { [unit]: { content } },
+    settings: {
+      remappings: project.remappings,
+      outputSelection: { [unit]: { "*": ["abi", "evm.bytecode.object"], "": ["ast"] } },
+    },
+  };
+  let out;
+  try {
+    const stdout = execFileSync(
+      project.solc,
+      ["--standard-json", "--base-path", project.root, "--include-path", join(project.root, "node_modules"), "--allow-paths", project.root],
+      { input: JSON.stringify(input), encoding: "utf8", maxBuffer: 256 << 20, timeout: 60000 },
+    );
+    out = JSON.parse(stdout);
+  } catch (e) {
+    return { unit, contracts: [], diagnostics: [{ messageText: `ingot: solc failed: ${e.message}`, start: 0, length: 0, code: 1 }] };
+  }
+
+  const diagnostics = [];
+  for (const err of out.errors ?? []) {
+    if (err.severity !== "error") continue;
+    const loc = err.sourceLocation;
+    const here = loc && loc.file === unit && loc.start >= 0;
+    diagnostics.push({
+      messageText: here ? `${err.type}: ${err.message}` : `${err.type} in ${loc?.file ?? "<unknown>"}: ${err.message}`,
+      start: here ? loc.start : 0,
+      length: here ? Math.max(0, loc.end - loc.start) : 0,
+      code: Number.parseInt(err.errorCode, 10) || 1,
+    });
+  }
+
+  const ast = out.sources?.[unit]?.ast;
+  const compiled = out.contracts?.[unit] ?? {};
+  const contracts = [];
+  for (const node of ast?.nodes ?? []) {
+    if (node.nodeType !== "ContractDefinition" || !compiled[node.name]) continue;
+    const c = compiled[node.name];
+    contracts.push({
+      name: node.name,
+      nameLoc: parseSrc(node.nameLocation),
+      kind: node.contractKind,
+      abi: annotateAbi(c.abi, node),
+      bytecode: `0x${c.evm?.bytecode?.object ?? ""}`,
+    });
+  }
+  return { unit, contracts, diagnostics };
+}
+
+function parseSrc(src) {
+  if (!src) return null;
+  const [start, length] = src.split(":").map(Number);
+  return start >= 0 ? { start, length } : null;
+}
+
+/** Attach the Solidity name location of each ABI entry declared in this contract, then order by it. */
+function annotateAbi(abi, contractNode) {
+  const decls = { function: [], event: [], error: [] };
+  for (const n of contractNode.nodes ?? []) {
+    const loc = parseSrc(n.nameLocation);
+    if (!loc) continue;
+    if (n.nodeType === "FunctionDefinition" && n.kind === "function" && (n.visibility === "public" || n.visibility === "external"))
+      decls.function.push({ name: n.name, arity: n.parameters.parameters.length, loc });
+    else if (n.nodeType === "VariableDeclaration" && n.stateVariable && n.visibility === "public")
+      decls.function.push({ name: n.name, arity: null, loc }); // getter; arity depends on mapping depth
+    else if (n.nodeType === "EventDefinition") decls.event.push({ name: n.name, arity: n.parameters.parameters.length, loc });
+    else if (n.nodeType === "ErrorDefinition") decls.error.push({ name: n.name, arity: n.parameters.parameters.length, loc });
+  }
+  const entries = abi.map((entry) => {
+    const pool = Object.hasOwn(decls, entry.type) ? decls[entry.type] : [];
+    const i = pool.findIndex((d) => d.name === entry.name && (d.arity === null || d.arity === entry.inputs.length));
+    const loc = i >= 0 ? pool.splice(i, 1)[0].loc : null;
+    return { entry, loc };
+  });
+  // Span-map segments must be ordered in the original text too, so emit locally declared entries in source order.
+  return entries.sort((a, b) => (a.loc?.start ?? Infinity) - (b.loc?.start ?? Infinity));
+}
+
+// ---------- emit ----------
+
+/**
+ * Emits the virtual module. With `ts: true` it is the typed .ts module plus span mappings;
+ * otherwise plain JS for the runtime loader.
+ */
+export function emit({ unit, contracts }, { ts = true } = {}) {
+  const asConst = ts ? " as const" : "";
+  let text = `// Generated from ${unit} by @adraffy/ingot\n`;
+  const mappings = [];
+  const mapped = (virtualText, loc) => {
+    if (loc && ts) mappings.push([Buffer.byteLength(text), Buffer.byteLength(virtualText), loc.start, loc.length, 0, NO_RENAME]);
+    text += virtualText;
+  };
+
+  for (const c of contracts) {
+    text += `\n/** Solidity ${c.kind} \`${c.name}\` from ${unit} */\nexport const `;
+    mapped(c.name, c.nameLoc);
+    text += ` = {\n  contractName: ${JSON.stringify(c.name)},\n  abi: [\n`;
+    for (const { entry, loc } of c.abi) {
+      const { type, name, ...rest } = entry;
+      text += `    { "type": ${JSON.stringify(type)}`;
+      if (name !== undefined) {
+        text += `, "name": "`;
+        mapped(name, loc);
+        text += `"`;
+      }
+      for (const [k, v] of Object.entries(rest)) text += `, ${JSON.stringify(k)}: ${JSON.stringify(v)}`;
+      text += ` },\n`;
+    }
+    text += `  ],\n  bytecode: ${JSON.stringify(c.bytecode)},\n}${asConst};\n`;
+  }
+  if (!contracts.length) text += "export {};\n";
+  return { text, mappings };
+}
+
+export function projectRootFor(file) {
+  // Nearest directory with foundry.toml, remappings.txt or package.json.
+  let dir = dirname(file);
+  for (;;) {
+    if (["foundry.toml", "remappings.txt", "package.json"].some((f) => existsSync(join(dir, f)))) return dir;
+    const up = dirname(dir);
+    if (up === dir) return dirname(file);
+    dir = up;
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "name": "@adraffy/ingot",
+  "version": "0.0.1",
+  "description": "Import Solidity files as typed modules: a TypeScript 7.1 content mapper for .sol",
+  "keywords": [
+    "solidity",
+    "typescript",
+    "content-mapper",
+    "abi",
+    "foundry",
+    "viem"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "files": [
+    "src"
+  ],
+  "bin": {
+    "ingot": "./src/mapper.js"
+  },
+  "exports": {
+    "./register": "./src/register.js",
+    "./compile": "./src/compile.js",
+    "./package.json": "./package.json"
+  },
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "./src/mapper.js"
+      ],
+      "extensions": [
+        ".sol"
+      ],
+      "dynamicConfig": true
+    }
+  },
+  "scripts": {
+    "test": "npm run test:types && npm run test:runtime",
+    "test:types": "tsc -p test --runExternalCode",
+    "test:runtime": "node --import @adraffy/ingot/register test/run.ts",
+    "test:lsp": "node test/lsp.mjs"
+  },
+  "devDependencies": {
+    "@adraffy/ingot": "file:.",
+    "typescript": "^7.1.2",
+    "viem": "^2.58.14"
+  }
+}
