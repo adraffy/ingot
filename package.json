@@ -11,6 +11,12 @@
     "viem"
   ],
   "license": "MIT",
+  "author": "raffy.eth",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adraffy/ingot.git"
+  },
+  "homepage": "https://github.com/adraffy/ingot#readme",
   "type": "module",
   "files": [
     "src"

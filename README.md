@@ -139,7 +139,7 @@ The Node and Bun loaders don't read these options. They use the nearest folder a
 ## Development
 
 ```sh
-git clone --recurse-submodules <repo>
+git clone --recurse-submodules https://github.com/adraffy/ingot.git
 npm install
 npm test           # types, Node runtime, Bun runtime, Foundry fixture
 npm run test:lsp   # go-to-definition and hover through the language server
