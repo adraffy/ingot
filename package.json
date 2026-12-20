@@ -19,8 +19,18 @@
     "ingot": "./src/mapper.js"
   },
   "exports": {
-    "./register": "./src/register.js",
-    "./compile": "./src/compile.js",
+    "./register": {
+      "types": "./src/register.d.ts",
+      "default": "./src/register.js"
+    },
+    "./bun": {
+      "types": "./src/bun.d.ts",
+      "default": "./src/bun.js"
+    },
+    "./compile": {
+      "types": "./src/compile.d.ts",
+      "default": "./src/compile.js"
+    },
     "./package.json": "./package.json"
   },
   "typescript": {
@@ -36,10 +46,12 @@
     }
   },
   "scripts": {
-    "test": "npm run test:types && npm run test:runtime",
+    "test": "npm run test:types && npm run test:runtime && npm run test:bun && npm run test:foundry",
     "test:types": "tsc -p test --runExternalCode",
     "test:runtime": "node --import @adraffy/ingot/register test/run.ts",
-    "test:lsp": "node test/lsp.mjs"
+    "test:lsp": "node test/lsp.mjs",
+    "test:bun": "bun --preload @adraffy/ingot/bun test/run.ts",
+    "test:foundry": "tsc -p test/foundry --runExternalCode && node --import @adraffy/ingot/register test/foundry/run.ts && bun --preload @adraffy/ingot/bun test/foundry/run.ts"
   },
   "devDependencies": {
     "@adraffy/ingot": "file:.",

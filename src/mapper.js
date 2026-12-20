@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @adraffy/ingot: TypeScript 7.1 content mapper for .sol files: JSON-RPC 2.0 over stdio.
 import { appendFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { compile, emit, loadProject, projectRootFor } from "./compile.js";
 
 const LOG = process.env.INGOT_LOG;
@@ -17,7 +17,8 @@ const handlers = {
   },
 
   openProject({ configFileName, projectHandle, options }) {
-    const root = options?.root ?? (configFileName ? dirname(configFileName) : process.cwd());
+    const base = configFileName ? dirname(configFileName) : process.cwd();
+    const root = options?.root ? resolve(base, options.root) : base; // options.root is relative to tsconfig.json
     try {
       const p = loadProject(root, options ?? {});
       projects.set(projectHandle, p);

@@ -1,0 +1,157 @@
+# @adraffy/ingot
+
+Import Solidity files as typed modules.
+
+```ts
+import { Token } from "./src/Token.sol";
+
+encodeFunctionData({ abi: Token.abi, functionName: "mint", args: [to, 1n] }); // fully typed
+```
+
+ingot is a [content mapper](https://colinhacks.com/essays/typescript-content-mappers) for TypeScript 7.1. When `tsc` or your editor sees a `.sol` import, it hands the file to ingot. ingot compiles it with solc and returns a virtual module with each contract's ABI `as const`. No codegen step, and no generated files on disk: edit the contract and the types follow.
+
+- ABI types for viem, abitype, wagmi, or anything else that reads a literal ABI
+- solc errors are reported by `tsc` at the right line and column in the `.sol` file
+- Go-to-definition on an imported contract jumps to it in the Solidity source
+- Works with Foundry projects: `lib/` dependencies via remappings
+- Runtime support for Node and Bun, including `Bun.build`
+
+## Requirements
+
+- **TypeScript 7.1+** (the Go-based compiler; content mappers are new in 7.1)
+- **Node**: the mapper process runs under `node`, even in Bun projects
+- **solc**, installed by Foundry: run `forge build` once and Foundry downloads it
+
+## Setup
+
+Install it next to TypeScript:
+
+```sh
+bun add -d typescript@^7.1 @adraffy/ingot
+```
+
+Register it in `tsconfig.json`. Put `tsconfig.json` in the same folder as `foundry.toml`: that folder is the root ingot uses for imports and remappings.
+
+```json
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "skipLibCheck": true
+  },
+  "contentMappers": [{ "package": "@adraffy/ingot" }]
+}
+```
+
+```
+my-project/
+├── foundry.toml
+├── lib/            forge install …
+├── src/Token.sol
+├── tsconfig.json
+├── bunfig.toml     only needed for runtime imports
+└── app.ts
+```
+
+Type-check with `--runExternalCode`. TypeScript won't run a content mapper without it:
+
+```json
+"scripts": { "check": "tsc --runExternalCode" }
+```
+
+Bun and Node strip types without checking them, so this script (or your editor) is the only place type errors and Solidity errors show up.
+
+## What you get
+
+Each contract in the file becomes a named export:
+
+```ts
+export const Token = {
+  contractName: "Token",
+  abi: [ /* full ABI, as const, including inherited functions */ ],
+} as const;
+```
+
+Interfaces, abstract contracts and libraries are exported too. There is no bytecode: ingot asks solc for the ABI only, so compiling is fast and your `foundry.toml` optimizer settings don't matter.
+
+## Runtime
+
+TypeScript only type-checks content-mapped files; it never emits them. If your code uses a `.sol` import at runtime, as viem calls do, add the loader for your runtime:
+
+**Bun**, in `bunfig.toml`:
+
+```toml
+preload = ["@adraffy/ingot/bun"]
+```
+
+**Node**:
+
+```sh
+node --import @adraffy/ingot/register app.ts
+```
+
+**Bundling with Bun**: the ABI is written into the bundle, so the output runs without solc or the plugin.
+
+```ts
+import { ingot } from "@adraffy/ingot/bun";
+
+await Bun.build({ entrypoints: ["./app.ts"], outdir: "./dist", plugins: [ingot] });
+```
+
+Vite, webpack and other bundlers are not supported yet.
+
+`import type` and `typeof Token.abi` need no loader.
+
+## Editor
+
+VS Code needs the TypeScript 7 extension, and the workspace must be trusted before it will run a content mapper. The mapper package also has to be inside the open workspace (normally it is, in `node_modules`).
+
+## Options
+
+Options go in the `tsconfig.json` entry:
+
+```json
+"contentMappers": [{
+  "package": "@adraffy/ingot",
+  "options": { "root": "../contracts", "solc": "0.8.24" }
+}]
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `root` | folder of `tsconfig.json` | Project root for imports and remappings, relative to `tsconfig.json` |
+| `solc` | newest solc Foundry has installed | A version Foundry has installed (`"0.8.24"`) or a path to a solc binary |
+| `remappings` | `remappings.txt`, else `forge remappings` | Remappings to use instead, e.g. `["@oz/=lib/openzeppelin-contracts/contracts/"]` |
+
+Remappings come from `remappings.txt` if it exists, otherwise from `forge remappings` when there is a `foundry.toml`. Changes to either file are picked up.
+
+The Node and Bun loaders don't read these options. They use the nearest folder above the `.sol` file that has a `foundry.toml`, `remappings.txt` or `package.json`, and the newest installed solc.
+
+## Limitations
+
+- **solc version**: ingot uses the newest solc Foundry has installed, not the file's `pragma` or `foundry.toml`'s `solc_version`. Set `options.solc` if a contract needs an older compiler.
+- **Go-to-definition from call sites**: jumping from `contract.read.balanceOf` or `functionName: "withdraw"` to the Solidity function doesn't work. The same is true for a plain `.ts` ABI, so this comes from how viem builds its types.
+- **Imported files**: if `A.sol` imports `B.sol` and only `B.sol` changes, `A.sol`'s types may not update until `A.sol` changes or the project reloads. Untested.
+- **Rename**: renaming a contract or function from TypeScript is disabled, since it would only change the declaration, not Solidity callers.
+
+## Development
+
+```sh
+git clone --recurse-submodules <repo>
+npm install
+npm test           # types, Node runtime, Bun runtime, Foundry fixture
+npm run test:lsp   # go-to-definition and hover through the language server
+```
+
+- `test/`: contracts, viem usage that must type-check, and deliberate mistakes marked `@ts-expect-error`
+- `test/foundry/`: a Foundry project with OpenZeppelin and forge-std installed in `lib/` as git submodules (`git submodule update --init` if you cloned without them)
+
+The repo installs itself (`"@adraffy/ingot": "file:."`) so the tests use the package exactly as another project would.
+
+Set `INGOT_LOG=/path/to/file.log` to log the mapper's protocol traffic and compile times.
+
+## License
+
+MIT

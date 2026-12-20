@@ -65,7 +65,7 @@ export function compile(project, fileName, content) {
     sources: { [unit]: { content } },
     settings: {
       remappings: project.remappings,
-      outputSelection: { [unit]: { "*": ["abi", "evm.bytecode.object"], "": ["ast"] } },
+      outputSelection: { [unit]: { "*": ["abi"], "": ["ast"] } },
     },
   };
   let out;
@@ -104,7 +104,6 @@ export function compile(project, fileName, content) {
       nameLoc: parseSrc(node.nameLocation),
       kind: node.contractKind,
       abi: annotateAbi(c.abi, node),
-      bytecode: `0x${c.evm?.bytecode?.object ?? ""}`,
     });
   }
   return { unit, contracts, diagnostics };
@@ -169,7 +168,7 @@ export function emit({ unit, contracts }, { ts = true } = {}) {
       for (const [k, v] of Object.entries(rest)) text += `, ${JSON.stringify(k)}: ${JSON.stringify(v)}`;
       text += ` },\n`;
     }
-    text += `  ],\n  bytecode: ${JSON.stringify(c.bytecode)},\n}${asConst};\n`;
+    text += `  ],\n}${asConst};\n`;
   }
   if (!contracts.length) text += "export {};\n";
   return { text, mappings };
@@ -184,4 +183,17 @@ export function projectRootFor(file) {
     if (up === dir) return dirname(file);
     dir = up;
   }
+}
+
+// ---------- runtime (shared by the Node loader and the Bun plugin) ----------
+
+const runtimeProjects = new Map(); // root -> project
+
+/** Compiles a .sol file from disk to plain JS module source; throws on solc errors. */
+export function compileToJs(file) {
+  const root = projectRootFor(file);
+  if (!runtimeProjects.has(root)) runtimeProjects.set(root, loadProject(root));
+  const result = compile(runtimeProjects.get(root), file, readFileSync(file, "utf8"));
+  if (result.diagnostics.length) throw new Error(`${file}:\n` + result.diagnostics.map((d) => `  ${d.messageText}`).join("\n"));
+  return emit(result, { ts: false }).text;
 }
