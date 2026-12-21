@@ -22,7 +22,7 @@
     "src"
   ],
   "bin": {
-    "ingot": "./src/mapper.js"
+    "ingot": "./src/cli.js"
   },
   "exports": {
     "./register": {
@@ -52,12 +52,13 @@
     }
   },
   "scripts": {
-    "test": "npm run test:types && npm run test:runtime && npm run test:bun && npm run test:foundry",
+    "test": "npm run test:types && npm run test:runtime && npm run test:bun && npm run test:foundry && npm run test:init",
     "test:types": "tsc -p test --runExternalCode",
     "test:runtime": "node --import @adraffy/ingot/register test/run.ts",
     "test:lsp": "node test/lsp.mjs",
     "test:bun": "bun --preload @adraffy/ingot/bun test/run.ts",
-    "test:foundry": "tsc -p test/foundry --runExternalCode && node --import @adraffy/ingot/register test/foundry/run.ts && bun --preload @adraffy/ingot/bun test/foundry/run.ts"
+    "test:foundry": "tsc -p test/foundry --runExternalCode && node --import @adraffy/ingot/register test/foundry/run.ts && bun --preload @adraffy/ingot/bun test/foundry/run.ts",
+    "test:init": "node test/init.mjs"
   },
   "devDependencies": {
     "@adraffy/ingot": "file:.",

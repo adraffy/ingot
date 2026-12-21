@@ -1,9 +1,9 @@
 // Shared by the content mapper (types) and the Node loader (runtime).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const NO_RENAME = 1048575 & ~256; // all language features except Rename
 
@@ -37,23 +37,38 @@ function cmpVer(a, b) {
   return 0;
 }
 
-/** Reads remappings.txt, falling back to `forge remappings` when foundry.toml exists. */
+/** Remappings from remappings.txt, else `forge remappings` when foundry.toml exists, else none. */
+export function loadRemappings(root) {
+  const lines = (text) => text.split("\n").map((s) => s.trim()).filter(Boolean);
+  if (existsSync(join(root, "remappings.txt"))) return lines(readFileSync(join(root, "remappings.txt"), "utf8"));
+  if (existsSync(join(root, "foundry.toml"))) {
+    try {
+      return lines(execFileSync("forge", ["remappings"], { cwd: root, encoding: "utf8", timeout: 15000 }));
+    } catch { /* forge missing or misconfigured: compile without remappings */ }
+  }
+  return [];
+}
+
+/** Resolves solc and remappings for a project root. */
 export function loadProject(root, options = {}) {
   const solc = findSolc(options.solc);
   const watched = [join(root, "foundry.toml"), join(root, "remappings.txt")];
-  let remappings = options.remappings ?? [];
-  if (!options.remappings) {
-    if (existsSync(watched[1])) {
-      remappings = readFileSync(watched[1], "utf8").split("\n").map((s) => s.trim()).filter(Boolean);
-    } else if (existsSync(watched[0])) {
-      try {
-        remappings = execFileSync("forge", ["remappings"], { cwd: root, encoding: "utf8", timeout: 15000 })
-          .split("\n").map((s) => s.trim()).filter(Boolean);
-      } catch { /* forge missing or misconfigured: compile without remappings */ }
-    }
-  }
+  const remappings = options.remappings ?? loadRemappings(root);
   const identity = createHash("sha256").update(JSON.stringify({ solc, remappings, root })).digest("hex").slice(0, 16);
-  return { root, solc, remappings, identity, watched };
+  return { root, solc, remappings, identity, watched, allowPaths: allowPathsFor(root, remappings) };
+}
+
+/** solc only reads files under --allow-paths; symlinked dependencies (e.g. lib/ -> elsewhere) resolve outside root. */
+function allowPathsFor(root, remappings) {
+  const real = (p) => { try { return realpathSync(p); } catch { return null; } };
+  const dirs = new Set([root, real(root)]);
+  for (const line of remappings) {
+    const target = line.slice(line.indexOf("=") + 1);
+    if (target) dirs.add(real(resolve(root, target)));
+  }
+  for (const name of ["lib", "node_modules"]) dirs.add(real(join(root, name)));
+  dirs.delete(null);
+  return [...dirs].join(",");
 }
 
 // ---------- compile ----------
@@ -72,7 +87,7 @@ export function compile(project, fileName, content) {
   try {
     const stdout = execFileSync(
       project.solc,
-      ["--standard-json", "--base-path", project.root, "--include-path", join(project.root, "node_modules"), "--allow-paths", project.root],
+      ["--standard-json", "--base-path", project.root, "--include-path", join(project.root, "node_modules"), "--allow-paths", project.allowPaths ?? project.root],
       { input: JSON.stringify(input), encoding: "utf8", maxBuffer: 256 << 20, timeout: 60000 },
     );
     out = JSON.parse(stdout);
@@ -189,11 +204,39 @@ export function projectRootFor(file) {
 
 const runtimeProjects = new Map(); // root -> project
 
+function runtimeProject(root) {
+  if (!runtimeProjects.has(root)) runtimeProjects.set(root, loadProject(root));
+  return runtimeProjects.get(root);
+}
+
 /** Compiles a .sol file from disk to plain JS module source; throws on solc errors. */
 export function compileToJs(file) {
-  const root = projectRootFor(file);
-  if (!runtimeProjects.has(root)) runtimeProjects.set(root, loadProject(root));
-  const result = compile(runtimeProjects.get(root), file, readFileSync(file, "utf8"));
+  const result = compile(runtimeProject(projectRootFor(file)), file, readFileSync(file, "utf8"));
   if (result.diagnostics.length) throw new Error(`${file}:\n` + result.diagnostics.map((d) => `  ${d.messageText}`).join("\n"));
   return emit(result, { ts: false }).text;
+}
+
+/**
+ * Resolves a bare .sol import (e.g. "@openzeppelin/contracts/token/ERC20/ERC20.sol") through the
+ * project's remappings, the way solc would. Returns an absolute path, or null if no remapping applies.
+ */
+export function resolveRemapped(specifier, importer) {
+  if (!specifier.endsWith(".sol") || specifier.startsWith(".") || isAbsolute(specifier) || /^[a-z][a-z0-9+.-]*:/i.test(specifier)) return null;
+  const project = runtimeProject(projectRootFor(importer));
+  const from = relative(project.root, importer).split(sep).join("/");
+  let best = null;
+  for (const line of project.remappings) {
+    const eq = line.indexOf("=");
+    if (eq < 0) continue;
+    const lhs = line.slice(0, eq), target = line.slice(eq + 1);
+    const colon = lhs.indexOf(":");
+    const context = colon < 0 ? "" : lhs.slice(0, colon), prefix = colon < 0 ? lhs : lhs.slice(colon + 1);
+    if (!specifier.startsWith(prefix) || !from.startsWith(context)) continue;
+    // solc rule: longest context wins, then longest prefix
+    if (!best || context.length > best.context.length || (context.length === best.context.length && prefix.length > best.prefix.length))
+      best = { context, prefix, target };
+  }
+  if (!best) return null;
+  const file = resolve(project.root, best.target + specifier.slice(best.prefix.length));
+  return existsSync(file) ? file : null;
 }

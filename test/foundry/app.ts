@@ -15,3 +15,7 @@ encodeFunctionData({ abi: Token.abi, functionName: "mint", args: [1n] });
 // @ts-expect-error renounceOwnership takes no args
 encodeFunctionData({ abi: Token.abi, functionName: "renounceOwnership", args: [to()] });
 declare function to(): Address;
+
+// Bare import through a remapping: tsconfig "paths" mirrors @openzeppelin/contracts/ for tsc.
+import { ERC20 } from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+export const transfer = (to: Address) => encodeFunctionData({ abi: ERC20.abi, functionName: "transfer", args: [to, 1n] });

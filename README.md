@@ -24,13 +24,24 @@ ingot is a [content mapper](https://colinhacks.com/essays/typescript-content-map
 
 ## Setup
 
-Install it next to TypeScript:
+Install it next to TypeScript, then run `ingot init` in the folder with your `foundry.toml`:
 
 ```sh
 bun add -d typescript@^7.1 @adraffy/ingot
+bunx ingot init
 ```
 
-Register it in `tsconfig.json`. Put `tsconfig.json` in the same folder as `foundry.toml`: that folder is the root ingot uses for imports and remappings.
+`ingot init` does the setup below for you:
+
+- **`tsconfig.json`**: creates it, or adds the content mapper to yours, plus a `paths` entry for each Foundry remapping (see [Importing through remappings](#importing-through-remappings))
+- **`package.json`**: adds a `"check": "tsc --runExternalCode"` script
+- **`bunfig.toml`**: preloads the Bun plugin, if the project has a bun lockfile (`--bun` / `--no-bun` to choose)
+
+It keeps your existing settings and is safe to re-run: do so after `forge install` to refresh `paths`. `--dry-run` shows the changes without writing. A `tsconfig.json` with comments is left alone; `init` prints what to add instead.
+
+### Manual setup
+
+Register ingot in `tsconfig.json`. Put `tsconfig.json` in the same folder as `foundry.toml`: that folder is the root ingot uses for imports and remappings.
 
 ```json
 {
@@ -75,6 +86,24 @@ export const Token = {
 ```
 
 Interfaces, abstract contracts and libraries are exported too. There is no bytecode: ingot asks solc for the ABI only, so compiling is fast and your `foundry.toml` optimizer settings don't matter.
+
+## Importing through remappings
+
+You can import a dependency's contracts with the same path you'd use in Solidity:
+
+```ts
+import { ERC20 } from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+```
+
+TypeScript resolves the import path itself and doesn't know about Foundry remappings, so add a matching `paths` entry to `tsconfig.json` for each remapping you import from in TypeScript:
+
+```json
+"compilerOptions": {
+  "paths": { "@openzeppelin/contracts/*": ["./lib/openzeppelin-contracts/contracts/*"] }
+}
+```
+
+At runtime, the Node loader and the Bun plugin resolve these imports through your remappings directly, so `paths` is only needed for type-checking. Imports *inside* `.sol` files never need `paths`: solc gets the remappings from ingot.
 
 ## Runtime
 

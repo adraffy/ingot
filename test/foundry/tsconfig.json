@@ -5,8 +5,19 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@openzeppelin/contracts/*": [
+        "./lib/openzeppelin-contracts/contracts/*"
+      ]
+    }
   },
-  "include": ["*.ts"],
-  "contentMappers": [{ "package": "@adraffy/ingot" }]
+  "include": [
+    "*.ts"
+  ],
+  "contentMappers": [
+    {
+      "package": "@adraffy/ingot"
+    }
+  ]
 }
