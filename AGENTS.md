@@ -31,10 +31,12 @@ git submodule update --init   # test/foundry/lib, if missing
 npm install
 npm test                      # tsc on test/, Node runtime, Bun runtime, test/foundry, ingot init
 npm run test:lsp              # go-to-definition + hover through `tsc --lsp`
+npm run lint                  # biome check (format, imports, lint)
+npm run format                # biome check --write
 INGOT_LOG=/tmp/ingot.log npm run test:types   # log protocol traffic and compile times
 ```
 
-Run `npm test` and `npm run test:lsp` before committing. Needs Node, Bun, Foundry (forge) and an svm-installed solc (`forge build` once installs one).
+Run `npm run lint`, `npm test` and `npm run test:lsp` before committing. Needs Node, Bun, Foundry (forge) and an svm-installed solc (`forge build` once installs one).
 
 ## The content mapper protocol
 
@@ -55,7 +57,7 @@ Things learned the hard way:
 
 - **Self-dependency:** `package.json` has `"@adraffy/ingot": "file:."`. `tsc` resolves `contentMappers[].package` through `node_modules`, so the repo installs itself; the tests then use the package exactly as a consumer would. Don't remove it.
 - **ABI only, no bytecode:** solc is asked for `abi` + `ast` only, which skips codegen and makes foundry.toml optimizer settings irrelevant. This was a deliberate choice; don't add bytecode back without asking.
-- **Project root** is the folder of `tsconfig.json` (or `options.root`, resolved relative to it). It is solc's `--base-path`, and remappings come from `remappings.txt` or `forge remappings` there. The runtime loaders don't see tsconfig options: they take the root of the *importing* TS/JS file (nearest `tsconfig.json` / `foundry.toml` / `remappings.txt` / `package.json`), recorded per .sol file by `noteImport()` in the Node resolve hook and Bun `onResolve`. Never walk up from the .sol file itself: dependencies in `lib/` have their own `foundry.toml` / `package.json` (OpenZeppelin has one in `contracts/`), which gives the wrong root and a wrong `sourceName`.
+- **Project root** is the folder of `tsconfig.json` (or `options.root`, resolved relative to it). It is solc's `--base-path`, and remappings come from `remappings.txt` or `forge remappings` there. The runtime loaders don't see tsconfig options: they take the root of the _importing_ TS/JS file (nearest `tsconfig.json` / `foundry.toml` / `remappings.txt` / `package.json`), recorded per .sol file by `noteImport()` in the Node resolve hook and Bun `onResolve`. Never walk up from the .sol file itself: dependencies in `lib/` have their own `foundry.toml` / `package.json` (OpenZeppelin has one in `contracts/`), which gives the wrong root and a wrong `sourceName`.
 - **Bare `.sol` imports from TS** (`"@openzeppelin/contracts/.../ERC20.sol"`): tsc resolves module specifiers before the mapper is involved and the protocol has no resolve hook, so tsc needs tsconfig `paths`. At runtime `resolveRemapped()` (compile.js) applies Foundry remappings with solc's rule (longest context, then longest prefix) in the Node `resolve` hook and Bun's `onResolve`.
 - **Node hooks** use `module.registerHooks` (sync, in-thread); `module.register` is deprecated in Node 26 and is only the fallback. Keep `loader.js` hooks synchronous.
 - **`--allow-paths`**: solc refuses files outside it, and a symlinked `lib/` resolves outside the root. `allowPathsFor()` adds the real paths of the root, `lib`, `node_modules` and every remapping target.
@@ -63,4 +65,5 @@ Things learned the hard way:
 - **solc selection** (`findSolc`): an explicit path, an svm version, or the newest under `~/Library/Application Support/svm` or `~/.svm`. The `pragma` and `solc_version` are ignored.
 - **ABI ↔ AST matching** (`annotateAbi`) pairs entries by type, name and arity. Use `Object.hasOwn` for lookups keyed by ABI `type`: `"constructor"` collides with `Object.prototype.constructor`.
 - **`typescript/lib/getExePath.js`** is not in typescript's `exports` and takes `{ fs, module, path, url }`; see `test/lsp.mjs`.
+- **Biome** formats JS/TS/JSON/Markdown with 2 spaces and double quotes; `test/foundry/lib` is excluded. It wraps long calls, so put `@ts-expect-error` directly above the line tsc reports (often the `args:` line), not above the call. It also sorts imports, so `test/lsp.mjs` needles must not be substrings of other names (`" Vault }"`, not `"Vault }"`, which matches `IVault }`).
 - **Go-to-definition from viem call sites** (`contract.read.x`, `functionName: "x"`) returns nothing. This is the same with a plain `.ts` ABI, so it's not a mapper bug.

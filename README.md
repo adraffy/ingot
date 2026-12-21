@@ -82,7 +82,9 @@ Each contract in the file becomes a named export:
 export const Token = {
   contractName: "Token",
   sourceName: "src/Token.sol", // relative to the project root
-  abi: [ /* full ABI, as const, including inherited functions */ ],
+  abi: [
+    /* full ABI, as const, including inherited functions */
+  ],
 } as const;
 ```
 
@@ -106,7 +108,7 @@ TypeScript resolves the import path itself and doesn't know about Foundry remapp
 }
 ```
 
-At runtime, the Node loader and the Bun plugin resolve these imports through your remappings directly, so `paths` is only needed for type-checking. Imports *inside* `.sol` files never need `paths`: solc gets the remappings from ingot.
+At runtime, the Node loader and the Bun plugin resolve these imports through your remappings directly, so `paths` is only needed for type-checking. Imports _inside_ `.sol` files never need `paths`: solc gets the remappings from ingot.
 
 ## Runtime
 
@@ -129,7 +131,11 @@ node --import @adraffy/ingot/register app.ts
 ```ts
 import { ingot } from "@adraffy/ingot/bun";
 
-await Bun.build({ entrypoints: ["./app.ts"], outdir: "./dist", plugins: [ingot] });
+await Bun.build({
+  entrypoints: ["./app.ts"],
+  outdir: "./dist",
+  plugins: [ingot],
+});
 ```
 
 Vite, webpack and other bundlers are not supported yet.
@@ -151,10 +157,10 @@ Options go in the `tsconfig.json` entry:
 }]
 ```
 
-| Option | Default | Meaning |
-|---|---|---|
-| `root` | folder of `tsconfig.json` | Project root for imports and remappings, relative to `tsconfig.json` |
-| `solc` | newest solc Foundry has installed | A version Foundry has installed (`"0.8.24"`) or a path to a solc binary |
+| Option       | Default                                   | Meaning                                                                          |
+| ------------ | ----------------------------------------- | -------------------------------------------------------------------------------- |
+| `root`       | folder of `tsconfig.json`                 | Project root for imports and remappings, relative to `tsconfig.json`             |
+| `solc`       | newest solc Foundry has installed         | A version Foundry has installed (`"0.8.24"`) or a path to a solc binary          |
 | `remappings` | `remappings.txt`, else `forge remappings` | Remappings to use instead, e.g. `["@oz/=lib/openzeppelin-contracts/contracts/"]` |
 
 Remappings come from `remappings.txt` if it exists, otherwise from `forge remappings` when there is a `foundry.toml`. Changes to either file are picked up.
@@ -175,6 +181,7 @@ git clone --recurse-submodules https://github.com/adraffy/ingot.git
 npm install
 npm test           # types, Node runtime, Bun runtime, Foundry fixture
 npm run test:lsp   # go-to-definition and hover through the language server
+npm run lint       # Biome; `npm run format` to fix
 ```
 
 - `test/`: contracts, viem usage that must type-check, and deliberate mistakes marked `@ts-expect-error`

@@ -52,6 +52,8 @@
     }
   },
   "scripts": {
+    "lint": "biome check",
+    "format": "biome check --write",
     "test": "npm run test:types && npm run test:runtime && npm run test:bun && npm run test:foundry && npm run test:init",
     "test:types": "tsc -p test --runExternalCode",
     "test:runtime": "node --import @adraffy/ingot/register test/run.ts",
@@ -62,6 +64,7 @@
   },
   "devDependencies": {
     "@adraffy/ingot": "file:.",
+    "@biomejs/biome": "2.6.11",
     "typescript": "^7.1.2",
     "viem": "^2.58.14"
   }

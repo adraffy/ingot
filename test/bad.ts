@@ -6,5 +6,9 @@ import { Vault } from "./contracts/Vault.sol";
 encodeFunctionData({ abi: Vault.abi, functionName: "witdraw", args: [1n] });
 // @ts-expect-error string where uint256 (bigint) is required
 encodeFunctionData({ abi: Vault.abi, functionName: "deposit", args: ["1"] });
-// @ts-expect-error second withdraw overload takes an address
-encodeFunctionData({ abi: Vault.abi, functionName: "withdraw", args: [1n, 2n] });
+encodeFunctionData({
+  abi: Vault.abi,
+  functionName: "withdraw",
+  // @ts-expect-error second withdraw overload takes an address
+  args: [1n, 2n],
+});

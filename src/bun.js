@@ -10,12 +10,18 @@ export const ingot = {
     // Relative imports, and bare imports through Foundry remappings; anything else falls back to Bun (e.g. tsconfig paths).
     build.onResolve({ filter: /\.sol$/ }, ({ path, importer }) => {
       if (!importer) return undefined;
-      const file = path.startsWith(".") || isAbsolute(path) ? resolve(dirname(importer), path) : resolveRemapped(path, importer);
+      const file =
+        path.startsWith(".") || isAbsolute(path)
+          ? resolve(dirname(importer), path)
+          : resolveRemapped(path, importer);
       if (!file) return undefined;
       noteImport(file, importer);
       return { path: file };
     });
-    build.onLoad({ filter: /\.sol$/ }, ({ path }) => ({ contents: compileToJs(path), loader: "js" }));
+    build.onLoad({ filter: /\.sol$/ }, ({ path }) => ({
+      contents: compileToJs(path),
+      loader: "js",
+    }));
   },
 };
 export default ingot;

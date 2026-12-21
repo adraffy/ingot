@@ -4,9 +4,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { compileToJs, noteImport, resolveRemapped } from "./compile.js";
 
 export function resolve(specifier, context, nextResolve) {
-  const importer = context.parentURL?.startsWith("file:") ? fileURLToPath(context.parentURL) : null;
+  const importer = context.parentURL?.startsWith("file:")
+    ? fileURLToPath(context.parentURL)
+    : null;
   const note = (result) => {
-    if (importer && result.url?.startsWith("file:") && result.url.endsWith(".sol")) noteImport(fileURLToPath(result.url), importer);
+    if (
+      importer &&
+      result.url?.startsWith("file:") &&
+      result.url.endsWith(".sol")
+    )
+      noteImport(fileURLToPath(result.url), importer);
     return result;
   };
   const file = importer && resolveRemapped(specifier, importer);
@@ -16,6 +23,11 @@ export function resolve(specifier, context, nextResolve) {
 }
 
 export function load(url, context, nextLoad) {
-  if (!url.startsWith("file:") || !url.endsWith(".sol")) return nextLoad(url, context);
-  return { format: "module", source: compileToJs(fileURLToPath(url)), shortCircuit: true };
+  if (!url.startsWith("file:") || !url.endsWith(".sol"))
+    return nextLoad(url, context);
+  return {
+    format: "module",
+    source: compileToJs(fileURLToPath(url)),
+    shortCircuit: true,
+  };
 }
