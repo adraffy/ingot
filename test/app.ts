@@ -14,5 +14,6 @@ export async function demo(user: Address) {
   const data2 = encodeFunctionData({ abi: Vault.abi, functionName: "withdraw", args: [1n] });
 
   const iface: "IVault" = IVault.contractName;
-  return { bal, total, data, data2, iface };
+  const source: "contracts/Vault.sol" = Vault.sourceName; // relative to the project root (test/)
+  return { bal, total, data, data2, iface, source };
 }

@@ -81,9 +81,12 @@ Each contract in the file becomes a named export:
 ```ts
 export const Token = {
   contractName: "Token",
+  sourceName: "src/Token.sol", // relative to the project root
   abi: [ /* full ABI, as const, including inherited functions */ ],
 } as const;
 ```
+
+`sourceName` and `contractName` together match Foundry's contract id: `` `${Token.sourceName}:${Token.contractName}` `` is `"src/Token.sol:Token"`, the same string `forge inspect` and `forge verify-contract` take. Both are literal types.
 
 Interfaces, abstract contracts and libraries are exported too. There is no bytecode: ingot asks solc for the ABI only, so compiling is fast and your `foundry.toml` optimizer settings don't matter.
 
@@ -156,7 +159,7 @@ Options go in the `tsconfig.json` entry:
 
 Remappings come from `remappings.txt` if it exists, otherwise from `forge remappings` when there is a `foundry.toml`. Changes to either file are picked up.
 
-The Node and Bun loaders don't read these options. They use the nearest folder above the `.sol` file that has a `foundry.toml`, `remappings.txt` or `package.json`, and the newest installed solc.
+The Node and Bun loaders don't read these options. They use the nearest folder above the importing file that has a `tsconfig.json`, `foundry.toml`, `remappings.txt` or `package.json`, and the newest installed solc.
 
 ## Limitations
 

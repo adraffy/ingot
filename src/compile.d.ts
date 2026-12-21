@@ -13,3 +13,5 @@ export declare function compileToJs(file: string): string;
 export declare function resolveRemapped(specifier: string, importer: string): string | null;
 /** Remappings from remappings.txt, else `forge remappings` when foundry.toml exists, else none. */
 export declare function loadRemappings(root: string): string[];
+/** Records which file imported a .sol file, so the runtime compiles it with the importer's project root. */
+export declare function noteImport(file: string, importer: string): void;

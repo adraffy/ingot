@@ -171,7 +171,7 @@ export function emit({ unit, contracts }, { ts = true } = {}) {
   for (const c of contracts) {
     text += `\n/** Solidity ${c.kind} \`${c.name}\` from ${unit} */\nexport const `;
     mapped(c.name, c.nameLoc);
-    text += ` = {\n  contractName: ${JSON.stringify(c.name)},\n  abi: [\n`;
+    text += ` = {\n  contractName: ${JSON.stringify(c.name)},\n  sourceName: ${JSON.stringify(unit)},\n  abi: [\n`;
     for (const { entry, loc } of c.abi) {
       const { type, name, ...rest } = entry;
       text += `    { "type": ${JSON.stringify(type)}`;
@@ -190,10 +190,10 @@ export function emit({ unit, contracts }, { ts = true } = {}) {
 }
 
 export function projectRootFor(file) {
-  // Nearest directory with foundry.toml, remappings.txt or package.json.
+  // Nearest directory with tsconfig.json, foundry.toml, remappings.txt or package.json.
   let dir = dirname(file);
   for (;;) {
-    if (["foundry.toml", "remappings.txt", "package.json"].some((f) => existsSync(join(dir, f)))) return dir;
+    if (["tsconfig.json", "foundry.toml", "remappings.txt", "package.json"].some((f) => existsSync(join(dir, f)))) return dir;
     const up = dirname(dir);
     if (up === dir) return dirname(file);
     dir = up;
@@ -209,9 +209,24 @@ function runtimeProject(root) {
   return runtimeProjects.get(root);
 }
 
+// The project root of a .sol file is that of the TS/JS file importing it, matching tsc (where it's the
+// tsconfig.json folder). Walking up from the .sol file itself is wrong for dependencies: lib/ packages
+// carry their own foundry.toml / package.json.
+const importRoots = new Map(); // .sol file -> project root
+
+/** Records which file imported a .sol file, so it compiles with the importer's project root. */
+export function noteImport(file, importer) {
+  if (!importRoots.has(file)) importRoots.set(file, rootOfImporter(importer));
+}
+
+function rootOfImporter(importer) {
+  return importRoots.get(importer) ?? projectRootFor(importer);
+}
+
 /** Compiles a .sol file from disk to plain JS module source; throws on solc errors. */
 export function compileToJs(file) {
-  const result = compile(runtimeProject(projectRootFor(file)), file, readFileSync(file, "utf8"));
+  const root = importRoots.get(file) ?? projectRootFor(file);
+  const result = compile(runtimeProject(root), file, readFileSync(file, "utf8"));
   if (result.diagnostics.length) throw new Error(`${file}:\n` + result.diagnostics.map((d) => `  ${d.messageText}`).join("\n"));
   return emit(result, { ts: false }).text;
 }
@@ -222,7 +237,7 @@ export function compileToJs(file) {
  */
 export function resolveRemapped(specifier, importer) {
   if (!specifier.endsWith(".sol") || specifier.startsWith(".") || isAbsolute(specifier) || /^[a-z][a-z0-9+.-]*:/i.test(specifier)) return null;
-  const project = runtimeProject(projectRootFor(importer));
+  const project = runtimeProject(rootOfImporter(importer));
   const from = relative(project.root, importer).split(sep).join("/");
   let best = null;
   for (const line of project.remappings) {
